@@ -62,28 +62,39 @@ class WebSource:
     relevance_score: float
 
 
+def _attr(obj: object, key: str, default: object = None) -> object:
+    """Read a field whether the SDK gave us a typed object or a plain dict.
+
+    Older anthropic SDKs (pre-web-search, e.g. 0.42) deserialize web_search /
+    web_fetch *result items* as plain dicts, so getattr() misses url/title and the
+    whole pool comes back empty. Handle both shapes.
+    """
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
+
+
 def _collect_searched_urls(content: list[object]) -> dict[str, str]:
     """Map every URL Claude actually retrieved -> its title, from tool-result blocks."""
     urls: dict[str, str] = {}
     for block in content:
-        btype = getattr(block, "type", None)
-        if btype not in ("web_search_tool_result", "web_fetch_tool_result"):
+        if _attr(block, "type") not in ("web_search_tool_result", "web_fetch_tool_result"):
             continue
-        results = getattr(block, "content", None)
+        results = _attr(block, "content")
         # web_fetch returns a single result object; web_search returns a list.
         items = results if isinstance(results, list) else [results]
         for item in items:
-            url = getattr(item, "url", None)
+            url = _attr(item, "url")
             if url:
-                urls[url] = getattr(item, "title", "") or url
+                urls[str(url)] = str(_attr(item, "title", "") or url)
     return urls
 
 
 def _collect_text(content: list[object]) -> str:
     parts: list[str] = []
     for block in content:
-        if getattr(block, "type", None) == "text":
-            parts.append(getattr(block, "text", "") or "")
+        if _attr(block, "type") == "text":
+            parts.append(str(_attr(block, "text", "") or ""))
     return "\n".join(parts).strip()
 
 
